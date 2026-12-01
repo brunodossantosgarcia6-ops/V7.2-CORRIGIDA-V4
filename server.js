@@ -21,9 +21,9 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(express.static(path.join(__dirname, "public")));
 
-const txCode = prefix => `${prefix}-${crypto.randomUUID()}`;
+const txCode = (prefix) => `${prefix}-${crypto.randomUUID()}`;
 
-const money = value => {
+const money = (value) => {
   return Math.round(Number(value) * 100) / 100;
 };
 
@@ -48,9 +48,8 @@ function pick(body, names) {
 ========================= */
 
 async function initDb() {
-
   await pool.query(`
-    CREATE TABLE IF NOT EXISTS users (
+    CREATE TABLE IF NOT EXISTS users(
       id SERIAL PRIMARY KEY,
       username VARCHAR(20) UNIQUE NOT NULL,
       display_name VARCHAR(80) NOT NULL,
@@ -60,7 +59,7 @@ async function initDb() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
 
-    CREATE TABLE IF NOT EXISTS transactions (
+    CREATE TABLE IF NOT EXISTS transactions(
       id BIGSERIAL PRIMARY KEY,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       type VARCHAR(30) NOT NULL,
@@ -70,17 +69,8 @@ async function initDb() {
       tx_code VARCHAR(120) UNIQUE NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
-await pool.query(`
-  ALTER TABLE transactions
-  DROP CONSTRAINT IF EXISTS transactions_type_check
-`);
 
-await pool.query(`
-  ALTER TABLE transactions
-  ADD CONSTRAINT transactions_type_check
-  CHECK (type IN ('deposit', 'pix_sent', 'pix_received'))
-`);
-    CREATE TABLE IF NOT EXISTS notifications (
+    CREATE TABLE IF NOT EXISTS notifications(
       id BIGSERIAL PRIMARY KEY,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       message VARCHAR(240) NOT NULL,
@@ -90,12 +80,23 @@ await pool.query(`
   `);
 
   /*
-   * Compatibilidade com versões anteriores.
-   * Se a tabela já existir, adiciona title sem apagar nada.
+   * CORREÇÃO DO PIX:
+   * versões anteriores do banco tinham uma regra que
+   * não aceitava pix_sent/pix_received.
+   *
+   * Aqui removemos a regra antiga e colocamos a correta.
    */
   await pool.query(`
-    ALTER TABLE notifications
-    ADD COLUMN IF NOT EXISTS title VARCHAR(120);
+    ALTER TABLE transactions
+    DROP CONSTRAINT IF EXISTS transactions_type_check
+  `);
+
+  await pool.query(`
+    ALTER TABLE transactions
+    ADD CONSTRAINT transactions_type_check
+    CHECK (
+      type IN ('deposit', 'pix_sent', 'pix_received')
+    )
   `);
 
   await seed(
@@ -115,37 +116,35 @@ await pool.query(`
   );
 }
 
-async function seed(username, name, password, balance, pix) {
+/* =========================
+   CONTAS DE DEMONSTRAÇÃO
+========================= */
 
+async function seed(username, name, password, balance, pix) {
   const existing = await pool.query(
-    `
-    SELECT id
-    FROM users
-    WHERE username = $1 OR pix_key = $2
-    LIMIT 1
-    `,
+    "SELECT id FROM users WHERE username=$1 OR pix_key=$2 LIMIT 1",
     [username, pix]
   );
 
-  if (existing.rowCount) return;
+  if (existing.rowCount) {
+    return;
+  }
 
   const client = await pool.connect();
 
   try {
-
     await client.query("BEGIN");
 
     const result = await client.query(
       `
-      INSERT INTO users
-      (
+      INSERT INTO users(
         username,
         display_name,
         password_hash,
         balance,
         pix_key
       )
-      VALUES ($1,$2,$3,$4,$5)
+      VALUES($1,$2,$3,$4,$5)
       RETURNING id
       `,
       [
@@ -158,11 +157,9 @@ async function seed(username, name, password, balance, pix) {
     );
 
     if (Number(balance) > 0) {
-
       await client.query(
         `
-        INSERT INTO transactions
-        (
+        INSERT INTO transactions(
           user_id,
           type,
           amount,
@@ -170,8 +167,7 @@ async function seed(username, name, password, balance, pix) {
           counterparty,
           tx_code
         )
-        VALUES
-        (
+        VALUES(
           $1,
           'deposit',
           $2,
@@ -191,12 +187,10 @@ async function seed(username, name, password, balance, pix) {
     await client.query("COMMIT");
 
   } catch (error) {
-
     await client.query("ROLLBACK").catch(() => {});
     throw error;
 
   } finally {
-
     client.release();
   }
 }
@@ -206,17 +200,14 @@ async function seed(username, name, password, balance, pix) {
 ========================= */
 
 app.get("/api/ping", async (req, res) => {
-
   try {
-
     await pool.query("SELECT 1");
 
     res.json({
       ok: true
     });
 
-  } catch {
-
+  } catch (error) {
     res.status(500).json({
       ok: false,
       error: "Banco indisponível."
@@ -229,9 +220,7 @@ app.get("/api/ping", async (req, res) => {
 ========================= */
 
 app.post("/api/register", async (req, res) => {
-
   try {
-
     const username = pick(req.body, [
       "username",
       "user",
@@ -252,30 +241,26 @@ app.post("/api/register", async (req, res) => {
     ]);
 
     if (!username || !password || !displayName) {
-
       return res.status(400).json({
         error: "Preencha usuário, senha e nome."
       });
     }
 
-    const user = username.toLowerCase();
+    const u = username.toLowerCase();
 
-    if (!/^[a-z0-9._-]{3,20}$/.test(user)) {
-
+    if (!/^[a-z0-9._-]{3,20}$/.test(u)) {
       return res.status(400).json({
         error: "Usuário inválido."
       });
     }
 
     if (password.length < 4) {
-
       return res.status(400).json({
         error: "A senha precisa ter pelo menos 4 caracteres."
       });
     }
 
     if (displayName.length < 2) {
-
       return res.status(400).json({
         error: "Digite um nome válido."
       });
@@ -283,27 +268,21 @@ app.post("/api/register", async (req, res) => {
 
     const result = await pool.query(
       `
-      INSERT INTO users
-      (
+      INSERT INTO users(
         username,
         display_name,
         password_hash,
         balance,
         pix_key
       )
-      VALUES ($1,$2,$3,0,$4)
-      RETURNING
-        id,
-        username,
-        display_name,
-        balance,
-        pix_key
+      VALUES($1,$2,$3,0,$4)
+      RETURNING id,username,display_name,balance,pix_key
       `,
       [
-        user,
+        u,
         displayName,
         await bcrypt.hash(password, 10),
-        `${user}@fictibank`
+        `${u}@fictibank`
       ]
     );
 
@@ -313,11 +292,9 @@ app.post("/api/register", async (req, res) => {
     });
 
   } catch (error) {
-
     console.error("REGISTER:", error);
 
     if (error.code === "23505") {
-
       return res.status(409).json({
         error: "Esse usuário ou chave Pix já existe."
       });
@@ -334,9 +311,7 @@ app.post("/api/register", async (req, res) => {
 ========================= */
 
 app.post("/api/login", async (req, res) => {
-
   try {
-
     const username = pick(req.body, [
       "username",
       "user",
@@ -359,13 +334,12 @@ app.post("/api/login", async (req, res) => {
         pix_key,
         password_hash
       FROM users
-      WHERE username = $1
+      WHERE username=$1
       `,
       [username]
     );
 
     if (!result.rowCount) {
-
       return res.status(401).json({
         error: "Usuário ou senha incorretos."
       });
@@ -379,7 +353,6 @@ app.post("/api/login", async (req, res) => {
     );
 
     if (!valid) {
-
       return res.status(401).json({
         error: "Usuário ou senha incorretos."
       });
@@ -393,7 +366,6 @@ app.post("/api/login", async (req, res) => {
     });
 
   } catch (error) {
-
     console.error("LOGIN:", error);
 
     res.status(500).json({
@@ -407,9 +379,7 @@ app.post("/api/login", async (req, res) => {
 ========================= */
 
 app.get("/api/account/:id", async (req, res) => {
-
   try {
-
     const user = await pool.query(
       `
       SELECT
@@ -420,13 +390,12 @@ app.get("/api/account/:id", async (req, res) => {
         pix_key,
         created_at
       FROM users
-      WHERE id = $1
+      WHERE id=$1
       `,
       [req.params.id]
     );
 
     if (!user.rowCount) {
-
       return res.status(404).json({
         error: "Conta não encontrada."
       });
@@ -443,7 +412,7 @@ app.get("/api/account/:id", async (req, res) => {
         tx_code,
         created_at
       FROM transactions
-      WHERE user_id = $1
+      WHERE user_id=$1
       ORDER BY created_at DESC, id DESC
       LIMIT 100
       `,
@@ -455,11 +424,10 @@ app.get("/api/account/:id", async (req, res) => {
       SELECT
         id,
         message,
-        title,
         read,
         created_at
       FROM notifications
-      WHERE user_id = $1
+      WHERE user_id=$1
       ORDER BY created_at DESC
       LIMIT 50
       `,
@@ -473,7 +441,6 @@ app.get("/api/account/:id", async (req, res) => {
     });
 
   } catch (error) {
-
     console.error("ACCOUNT:", error);
 
     res.status(500).json({
@@ -483,14 +450,13 @@ app.get("/api/account/:id", async (req, res) => {
 });
 
 /* =========================
-   USUÁRIOS
+   LISTAR USUÁRIOS
 ========================= */
 
 app.get("/api/users", async (req, res) => {
-
   try {
-
-    const result = await pool.query(`
+    const result = await pool.query(
+      `
       SELECT
         id,
         username,
@@ -499,14 +465,14 @@ app.get("/api/users", async (req, res) => {
         pix_key
       FROM users
       ORDER BY display_name
-    `);
+      `
+    );
 
     res.json({
       users: result.rows
     });
 
   } catch (error) {
-
     console.error("USERS:", error);
 
     res.status(500).json({
@@ -520,12 +486,10 @@ app.get("/api/users", async (req, res) => {
 ========================= */
 
 app.post("/api/add-money", async (req, res) => {
-
   const client = await pool.connect();
 
   try {
-
-    const id = Number(
+    const userId = Number(
       pick(req.body, [
         "userId",
         "user_id",
@@ -541,11 +505,10 @@ app.post("/api/add-money", async (req, res) => {
     );
 
     if (
-      !Number.isInteger(id) ||
+      !Number.isInteger(userId) ||
       !Number.isFinite(amount) ||
       amount <= 0
     ) {
-
       return res.status(400).json({
         error: "Valor inválido."
       });
@@ -556,8 +519,8 @@ app.post("/api/add-money", async (req, res) => {
     const result = await client.query(
       `
       UPDATE users
-      SET balance = balance + $1
-      WHERE id = $2
+      SET balance=balance+$1
+      WHERE id=$2
       RETURNING
         id,
         username,
@@ -565,11 +528,10 @@ app.post("/api/add-money", async (req, res) => {
         balance,
         pix_key
       `,
-      [amount, id]
+      [amount, userId]
     );
 
     if (!result.rowCount) {
-
       await client.query("ROLLBACK");
 
       return res.status(404).json({
@@ -579,8 +541,7 @@ app.post("/api/add-money", async (req, res) => {
 
     await client.query(
       `
-      INSERT INTO transactions
-      (
+      INSERT INTO transactions(
         user_id,
         type,
         amount,
@@ -588,8 +549,7 @@ app.post("/api/add-money", async (req, res) => {
         counterparty,
         tx_code
       )
-      VALUES
-      (
+      VALUES(
         $1,
         'deposit',
         $2,
@@ -599,7 +559,7 @@ app.post("/api/add-money", async (req, res) => {
       )
       `,
       [
-        id,
+        userId,
         amount,
         txCode("DEP")
       ]
@@ -613,7 +573,6 @@ app.post("/api/add-money", async (req, res) => {
     });
 
   } catch (error) {
-
     await client.query("ROLLBACK").catch(() => {});
 
     console.error("ADD MONEY:", error);
@@ -623,7 +582,6 @@ app.post("/api/add-money", async (req, res) => {
     });
 
   } finally {
-
     client.release();
   }
 });
@@ -633,19 +591,16 @@ app.post("/api/add-money", async (req, res) => {
 ========================= */
 
 app.post("/api/pix", async (req, res) => {
-
   const client = await pool.connect();
 
   try {
-
     const senderId = Number(
       pick(req.body, [
         "senderId",
         "sender_id",
         "userId",
         "user_id",
-        "id",
-        "fromUserId"
+        "id"
       ])
     );
 
@@ -679,15 +634,12 @@ app.post("/api/pix", async (req, res) => {
       !Number.isFinite(amount) ||
       amount <= 0
     ) {
-
       return res.status(400).json({
         error: "Dados do Pix inválidos."
       });
     }
 
     await client.query("BEGIN");
-
-    /* Conta de origem */
 
     const sender = await client.query(
       `
@@ -698,22 +650,19 @@ app.post("/api/pix", async (req, res) => {
         balance,
         pix_key
       FROM users
-      WHERE id = $1
+      WHERE id=$1
       FOR UPDATE
       `,
       [senderId]
     );
 
     if (!sender.rowCount) {
-
       await client.query("ROLLBACK");
 
       return res.status(404).json({
         error: "Conta de origem não encontrada."
       });
     }
-
-    /* Conta destinatária */
 
     const receiver = await client.query(
       `
@@ -724,16 +673,13 @@ app.post("/api/pix", async (req, res) => {
         balance,
         pix_key
       FROM users
-      WHERE pix_key = $1
-         OR username = $1
-      LIMIT 1
+      WHERE pix_key=$1 OR username=$1
       FOR UPDATE
       `,
       [key]
     );
 
     if (!receiver.rowCount) {
-
       await client.query("ROLLBACK");
 
       return res.status(404).json({
@@ -745,7 +691,6 @@ app.post("/api/pix", async (req, res) => {
     const r = receiver.rows[0];
 
     if (s.id === r.id) {
-
       await client.query("ROLLBACK");
 
       return res.status(400).json({
@@ -754,7 +699,6 @@ app.post("/api/pix", async (req, res) => {
     }
 
     if (Number(s.balance) < amount) {
-
       await client.query("ROLLBACK");
 
       return res.status(400).json({
@@ -763,46 +707,31 @@ app.post("/api/pix", async (req, res) => {
     }
 
     /* Retira do remetente */
-
     await client.query(
       `
       UPDATE users
-      SET balance = balance - $1
-      WHERE id = $2
+      SET balance=balance-$1
+      WHERE id=$2
       `,
-      [
-        amount,
-        s.id
-      ]
+      [amount, s.id]
     );
 
     /* Adiciona ao destinatário */
-
     await client.query(
       `
       UPDATE users
-      SET balance = balance + $1
-      WHERE id = $2
+      SET balance=balance+$1
+      WHERE id=$2
       `,
-      [
-        amount,
-        r.id
-      ]
+      [amount, r.id]
     );
-
-    /*
-     * Cada transação recebe UUID próprio.
-     * Isso evita conflito de tx_code.
-     */
 
     const code = txCode("PIX");
 
     /* Extrato do remetente */
-
     await client.query(
       `
-      INSERT INTO transactions
-      (
+      INSERT INTO transactions(
         user_id,
         type,
         amount,
@@ -810,8 +739,7 @@ app.post("/api/pix", async (req, res) => {
         counterparty,
         tx_code
       )
-      VALUES
-      (
+      VALUES(
         $1,
         'pix_sent',
         $2,
@@ -830,11 +758,9 @@ app.post("/api/pix", async (req, res) => {
     );
 
     /* Extrato do destinatário */
-
     await client.query(
       `
-      INSERT INTO transactions
-      (
+      INSERT INTO transactions(
         user_id,
         type,
         amount,
@@ -842,8 +768,7 @@ app.post("/api/pix", async (req, res) => {
         counterparty,
         tx_code
       )
-      VALUES
-      (
+      VALUES(
         $1,
         'pix_received',
         $2,
@@ -861,42 +786,26 @@ app.post("/api/pix", async (req, res) => {
       ]
     );
 
-    /*
-     * Notificação.
-     *
-     * title existe nas versões novas.
-     * message continua sendo obrigatório.
-     */
-
+    /* Notificação */
     await client.query(
       `
-      INSERT INTO notifications
-      (
+      INSERT INTO notifications(
         user_id,
-        title,
         message
       )
-      VALUES
-      (
-        $1,
-        $2,
-        $3
-      )
+      VALUES($1,$2)
       `,
       [
         r.id,
-        "Pix recebido",
         `Você recebeu um Pix de ${s.display_name} no valor de R$ ${amount
           .toFixed(2)
           .replace(".", ",")}.`
       ]
     );
 
-    /* Finaliza tudo */
-
     await client.query("COMMIT");
 
-    const updatedSender = await pool.query(
+    const updatedUser = await pool.query(
       `
       SELECT
         id,
@@ -905,14 +814,14 @@ app.post("/api/pix", async (req, res) => {
         balance,
         pix_key
       FROM users
-      WHERE id = $1
+      WHERE id=$1
       `,
       [s.id]
     );
 
     res.json({
       ok: true,
-      user: updatedSender.rows[0],
+      user: updatedUser.rows[0],
       txCode: code,
       receipt: {
         code,
@@ -925,19 +834,11 @@ app.post("/api/pix", async (req, res) => {
     });
 
   } catch (error) {
-
     await client.query("ROLLBACK").catch(() => {});
 
-    console.error("PIX ERROR:", {
-      code: error.code,
-      message: error.message,
-      detail: error.detail,
-      hint: error.hint,
-      constraint: error.constraint
-    });
+    console.error("PIX ERROR:", error);
 
     if (error.code === "23505") {
-
       return res.status(409).json({
         error: "Código de transação duplicado. Tente o Pix novamente."
       });
@@ -948,19 +849,16 @@ app.post("/api/pix", async (req, res) => {
     });
 
   } finally {
-
     client.release();
   }
 });
 
 /* =========================
-   QR CODE
+   QR CODE PIX
 ========================= */
 
 app.post("/api/pix/qr", async (req, res) => {
-
   try {
-
     const QRCode = require("qrcode");
 
     const key = pick(req.body, [
@@ -971,7 +869,6 @@ app.post("/api/pix/qr", async (req, res) => {
     ]).toLowerCase();
 
     if (!key) {
-
       return res.status(400).json({
         error: "Chave Pix não informada."
       });
@@ -988,7 +885,6 @@ app.post("/api/pix/qr", async (req, res) => {
     });
 
   } catch (error) {
-
     console.error("QR:", error);
 
     res.status(500).json({
@@ -1002,10 +898,8 @@ app.post("/api/pix/qr", async (req, res) => {
 ========================= */
 
 app.post("/api/notifications/read", async (req, res) => {
-
   try {
-
-    const id = Number(
+    const userId = Number(
       pick(req.body, [
         "userId",
         "user_id",
@@ -1016,10 +910,10 @@ app.post("/api/notifications/read", async (req, res) => {
     await pool.query(
       `
       UPDATE notifications
-      SET read = TRUE
-      WHERE user_id = $1
+      SET read=TRUE
+      WHERE user_id=$1
       `,
-      [id]
+      [userId]
     );
 
     res.json({
@@ -1027,7 +921,6 @@ app.post("/api/notifications/read", async (req, res) => {
     });
 
   } catch (error) {
-
     console.error("NOTIFICATIONS:", error);
 
     res.status(500).json({
@@ -1037,31 +930,32 @@ app.post("/api/notifications/read", async (req, res) => {
 });
 
 /* =========================
-   FRONTEND
+   PÁGINA PRINCIPAL
 ========================= */
 
-app.get(/.*/, (_, res) => {
+app.get(/.*/, (req, res) => {
   res.sendFile(
-    path.join(__dirname, "public", "index.html")
+    path.join(
+      __dirname,
+      "public",
+      "index.html"
+    )
   );
 });
 
 /* =========================
-   INICIAR
+   INICIAR SERVIDOR
 ========================= */
 
 initDb()
   .then(() => {
-
     app.listen(PORT, () => {
       console.log(
         `FictiBank online na porta ${PORT}`
       );
     });
-
   })
-  .catch(error => {
-
+  .catch((error) => {
     console.error(
       "Falha ao iniciar banco:",
       error
