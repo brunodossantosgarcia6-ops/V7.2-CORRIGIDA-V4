@@ -70,7 +70,16 @@ async function initDb() {
       tx_code VARCHAR(120) UNIQUE NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+await pool.query(`
+  ALTER TABLE transactions
+  DROP CONSTRAINT IF EXISTS transactions_type_check
+`);
 
+await pool.query(`
+  ALTER TABLE transactions
+  ADD CONSTRAINT transactions_type_check
+  CHECK (type IN ('deposit', 'pix_sent', 'pix_received'))
+`);
     CREATE TABLE IF NOT EXISTS notifications (
       id BIGSERIAL PRIMARY KEY,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
