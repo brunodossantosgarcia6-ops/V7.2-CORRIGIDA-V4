@@ -27,42 +27,226 @@ const brl=n=>Number(n||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[c]));
 function toast(m){const x=document.createElement("div");x.className="toast";x.textContent=m;document.body.appendChild(x);setTimeout(()=>x.remove(),2600)}
 async function api(url,opt={}){const r=await fetch(url,{headers:{"Content-Type":"application/json",...(opt.headers||{})},...opt});let d={};try{d=await r.json()}catch{}if(!r.ok)throw new Error(d.error||"Erro no servidor");return d}
-function login(){app.innerHTML=`<div class="login"><div class="panel">
+
+function login(){
+app.innerHTML=`<div class="login"><div class="panel">
 <div class="brand">FictiBank</div><div class="sub">Banco 100% fictício • V7.2</div>
-<label>Usuário</label><input id="user" autocomplete="username" placeholder="ex.: bruno">
-<label>Senha</label><input id="pass" type="password" autocomplete="current-password" placeholder="Sua senha">
+<label>Usuário</label><input id="loginUser" autocomplete="username" placeholder="ex.: bruno">
+<label>Senha</label><input id="loginPass" type="password" autocomplete="current-password" placeholder="Sua senha">
 <button class="primary" id="enter">Entrar</button><div id="err"></div>
 <div class="demo"><b>Contas de demonstração</b><br>bruno / Bruno*1902<br>irmao / 4321</div>
 <button class="ghost" style="width:100%;margin-top:12px" id="register">Criar conta fictícia</button>
 </div></div>`;
-document.getElementById("enter").onclick=async()=>{try{const d=await api("/api/login",{method:"POST",body:JSON.stringify({username:user.value,password:pass.value})});current=d.user;localStorage.setItem("fictibank_user",JSON.stringify(current));load()}catch(e){err.innerHTML=`<div class="error">${esc(e.message)}</div>`}};
-document.getElementById("register").onclick=register;
+
+const loginUser=document.getElementById("loginUser");
+const loginPass=document.getElementById("loginPass");
+const enter=document.getElementById("enter");
+const err=document.getElementById("err");
+const register=document.getElementById("register");
+
+enter.onclick=async()=>{
+try{
+const d=await api("/api/login",{method:"POST",body:JSON.stringify({
+username:loginUser.value.trim(),password:loginPass.value
+})});
+current=d.user;localStorage.setItem("fictibank_user",JSON.stringify(current));load();
+}catch(e){err.innerHTML=`<div class="error">${esc(e.message)}</div>`}
+};
+register.onclick=registerPage;
 }
-function register(){app.innerHTML=`<div class="login"><div class="panel"><div class="brand">Nova conta</div><div class="sub">Crie um usuário do FictiBank</div>
-<label>Nome</label><input id="name" placeholder="Seu nome"><label>Usuário</label><input id="user" placeholder="ex.: joao"><label>Senha</label><input id="pass" type="password" placeholder="mínimo 4 caracteres">
-<button class="primary" id="create">Criar conta</button><div id="err"></div><button class="ghost" style="width:100%;margin-top:12px" id="back">Voltar</button></div></div>`;
-back.onclick=login;create.onclick=async()=>{try{const d=await api("/api/register",{method:"POST",body:JSON.stringify({displayName:name.value,username:user.value,password:pass.value})});current=d.user;localStorage.setItem("fictibank_user",JSON.stringify(current));toast("Conta criada!");load()}catch(e){err.innerHTML=`<div class="error">${esc(e.message)}</div>`}};
+
+function registerPage(){
+app.innerHTML=`<div class="login"><div class="panel"><div class="brand">Nova conta</div><div class="sub">Crie um usuário do FictiBank</div>
+<label>Nome</label><input id="registerName" autocomplete="name" placeholder="Seu nome">
+<label>Usuário</label><input id="registerUser" autocomplete="username" placeholder="ex.: joao">
+<label>Senha</label><input id="registerPass" type="password" autocomplete="new-password" placeholder="mínimo 4 caracteres">
+<button class="primary" id="create">Criar conta</button><div id="registerErr"></div>
+<button class="ghost" style="width:100%;margin-top:12px" id="back">Voltar</button></div></div>`;
+
+const registerName=document.getElementById("registerName");
+const registerUser=document.getElementById("registerUser");
+const registerPass=document.getElementById("registerPass");
+const create=document.getElementById("create");
+const registerErr=document.getElementById("registerErr");
+const back=document.getElementById("back");
+
+back.onclick=login;
+create.onclick=async()=>{
+const name=registerName.value.trim();
+const username=registerUser.value.trim();
+const password=registerPass.value;
+
+if(!name||!username||!password){
+registerErr.innerHTML=`<div class="error">Preencha usuário, senha e nome.</div>`;
+return;
 }
-async function load(){try{const d=await api("/api/account/"+current.id);current=d.user;localStorage.setItem("fictibank_user",JSON.stringify(current));home(d)}catch(e){localStorage.removeItem("fictibank_user");current=null;login()}}
-function home(d){const unread=d.notifications.filter(n=>!n.read).length;const tx=d.transactions;
-app.innerHTML=`<div class="top"><div class="toprow"><div class="brandSmall">FictiBank</div><button class="icon" id="logout">Sair</button></div><div class="hello">Olá, ${esc(d.user.display_name)} 👋</div><div class="balance">${brl(d.user.balance)}</div><div style="opacity:.8;font-size:12px">Chave Pix: ${esc(d.user.pix_key)}</div></div>
+
+try{
+create.disabled=true;
+create.textContent="Criando...";
+const d=await api("/api/register",{method:"POST",body:JSON.stringify({
+displayName:name,username:username,password:password
+})});
+current=d.user;
+localStorage.setItem("fictibank_user",JSON.stringify(current));
+toast("Conta criada!");
+load();
+}catch(e){
+registerErr.innerHTML=`<div class="error">${esc(e.message)}</div>`;
+create.disabled=false;
+create.textContent="Criar conta";
+}
+};
+}
+
+async function load(){
+try{
+const d=await api("/api/account/"+current.id);
+current=d.user;
+localStorage.setItem("fictibank_user",JSON.stringify(current));
+home(d);
+}catch(e){
+localStorage.removeItem("fictibank_user");
+current=null;
+login();
+}
+}
+
+function home(d){
+const unread=d.notifications.filter(n=>!n.read).length;
+const tx=d.transactions;
+
+app.innerHTML=`<div class="top"><div class="toprow"><div class="brandSmall">FictiBank</div><button class="icon" id="logout">Sair</button></div>
+<div class="hello">Olá, ${esc(d.user.display_name)} 👋</div><div class="balance">${brl(d.user.balance)}</div>
+<div style="opacity:.8;font-size:12px">Chave Pix: ${esc(d.user.pix_key)}</div></div>
 <div class="content"><div class="actions">
-<button class="act" id="pix"><b>↗</b>Pix</button><button class="act" id="qr"><b>▣</b>Meu QR</button><button class="act" id="add"><b>＋</b>Adicionar</button><button class="act" id="card"><b>▰</b>Cartão</button></div>
-<div class="card"><div class="chip"></div><div class="cardnum">•••• •••• •••• 7421</div><div class="cardbottom"><span>${esc(d.user.display_name).toUpperCase()}</span><span>VIRTUAL</span></div></div>
-<div class="section"><h3>Notificações ${unread?`(${unread})`:""}</h3>${unread?d.notifications.filter(n=>!n.read).slice(0,2).map(n=>`<div class="notif"><b>${esc(n.title)}</b><br>${esc(n.message)}<br><small>${new Date(n.created_at).toLocaleString("pt-BR")}</small></div>`).join(""):`<div class="empty">Nenhuma notificação nova.</div>`}</div>
-<div class="section"><h3>Extrato</h3>${tx.length?tx.map(t=>`<div class="tx"><div class="txl"><div class="dot">${t.type==="pix_in"?"↓":t.type==="pix_out"?"↑":"＋"}</div><div><div class="desc">${esc(t.description)}</div><div class="date">${esc(t.counterparty||"")} ${new Date(t.created_at).toLocaleString("pt-BR")}</div></div></div><div class="${t.amount<0?"out":"in"}">${t.amount<0?"-":"+"}${brl(Math.abs(t.amount))}</div></div>`).join(""):`<div class="empty">Nenhuma movimentação.</div>`}</div></div>
-<div class="nav"><button id="refresh"><b>⌂</b>Início</button><button id="alltx"><b>↕</b>Extrato</button><button id="notifs"><b>●</b>Avisos</button><button id="profile"><b>☺</b>Perfil</button></div>`;
-logout.onclick=()=>{localStorage.removeItem("fictibank_user");current=null;login()};pix.onclick=pixModal;qr.onclick=qrModal;add.onclick=addModal;card.onclick=cardModal;refresh.onclick=load;alltx.onclick=()=>showTx(tx);notifs.onclick=()=>showNotifs(d.notifications);profile.onclick=()=>profileModal(d.user)}
-function modal(inner){const m=document.createElement("div");m.className="modal";m.innerHTML=`<div class="sheet"><button class="close" onclick="this.closest('.modal').remove()">×</button>${inner}</div>`;document.body.appendChild(m);return m}
-async function pixModal(){const users=(await api("/api/users")).users.filter(u=>u.id!==current.id);const m=modal(`<h2>Enviar Pix</h2><label>Chave Pix</label><input id="pk" placeholder="ex.: irmao@fictibank"><label>Valor</label><input id="amt" type="number" min="0.01" step="0.01" placeholder="0,00"><div class="demo">Saldo disponível: <b>${brl(current.balance)}</b></div><button class="primary" id="send">Continuar</button>`);send.onclick=async()=>{try{send.disabled=true;send.textContent="Enviando...";const d=await api("/api/pix",{method:"POST",body:JSON.stringify({fromUserId:current.id,pixKey:pk.value,amount:Number(amt.value)})});m.remove();receipt(d);toast("Pix enviado com sucesso!");await load()}catch(e){send.disabled=false;send.textContent="Continuar";toast(e.message)}}
-function receipt(d){modal(`<div class="receipt"><div class="success">✓</div><h2>Pix enviado!</h2><p><b>${brl(d.amount)}</b></p><p>Para: ${esc(d.receiver.name)}<br>${esc(d.receiver.pixKey)}</p><p style="font-size:12px;color:#777">ID: ${esc(d.txCode)}</p><button class="primary" onclick="this.closest('.modal').remove()">Concluir</button></div>`)}
-async function qrModal(){const d=await api("/api/pix/qr?key="+encodeURIComponent(current.pix_key));modal(`<h2>Meu QR Code Pix</h2><img class="qr" src="${d.qr}"><p style="text-align:center"><b>${esc(current.pix_key)}</b></p><div class="demo">QR Code fictício: ele não se conecta ao Pix real.</div>`)}
-function addModal(){const m=modal(`<h2>Adicionar saldo</h2><div class="demo">Este dinheiro é apenas uma simulação.</div><label>Valor</label><input id="amt" type="number" min="1" step="0.01" placeholder="100"><button class="primary" id="go">Adicionar</button>`);go.onclick=async()=>{try{await api("/api/add-money",{method:"POST",body:JSON.stringify({userId:current.id,amount:Number(amt.value)})});m.remove();toast("Saldo fictício adicionado!");load()}catch(e){toast(e.message)}}}
-function cardModal(){modal(`<h2>Cartão virtual</h2><div class="card"><div class="chip"></div><div class="cardnum">•••• •••• •••• 7421</div><div class="cardbottom"><span>${esc(current.display_name||"CLIENTE").toUpperCase()}</span><span>VIRTUAL</span></div></div><div class="demo">Cartão totalmente fictício para a simulação.</div>`)}
-function showTx(tx){modal(`<h2>Extrato completo</h2>${tx.length?tx.map(t=>`<div class="tx"><div><div class="desc">${esc(t.description)}</div><div class="date">${new Date(t.created_at).toLocaleString("pt-BR")} • ${esc(t.tx_code)}</div></div><div class="${t.amount<0?"out":"in"}">${t.amount<0?"-":"+"}${brl(Math.abs(t.amount))}</div></div>`).join(""):`<div class="empty">Nenhuma movimentação.</div>`}`)}
-function showNotifs(ns){modal(`<h2>Notificações</h2>${ns.length?ns.map(n=>`<div class="notif"><b>${esc(n.title)}</b><br>${esc(n.message)}<br><small>${new Date(n.created_at).toLocaleString("pt-BR")}</small></div>`).join(""):`<div class="empty">Nenhuma notificação.</div>`);api("/api/notifications/read",{method:"POST",body:JSON.stringify({userId:current.id})}).catch(()=>{})}
-function profileModal(u){modal(`<h2>Perfil</h2><p><b>${esc(u.display_name)}</b></p><p>Usuário: ${esc(u.username)}</p><p>Chave Pix: ${esc(u.pix_key)}</p><div class="demo">Conta fictícia • PostgreSQL online</div>`)}
-if(current) load(); else login();
+<button class="act" id="pix"><b>↗</b>Pix</button><button class="act" id="qr"><b>▣</b>Meu QR</button>
+<button class="act" id="add"><b>＋</b>Adicionar</button><button class="act" id="card"><b>▰</b>Cartão</button></div>
+<div class="card"><div class="chip"></div><div class="cardnum">•••• •••• •••• 7421</div>
+<div class="cardbottom"><span>${esc(d.user.display_name).toUpperCase()}</span><span>VIRTUAL</span></div></div>
+
+<div class="section"><h3>Notificações ${unread?`(${unread})`:""}</h3>
+${unread?d.notifications.filter(n=>!n.read).slice(0,2).map(n=>`<div class="notif"><b>${esc(n.title||"Pix recebido")}</b><br>${esc(n.message)}<br><small>${new Date(n.created_at).toLocaleString("pt-BR")}</small></div>`).join(""):`<div class="empty">Nenhuma notificação nova.</div>`}</div>
+
+<div class="section"><h3>Extrato</h3>
+${tx.length?tx.map(t=>`<div class="tx"><div class="txl"><div class="dot">${t.type==="pix_received"?"↓":t.type==="pix_sent"?"↑":"＋"}</div>
+<div><div class="desc">${esc(t.description)}</div><div class="date">${esc(t.counterparty||"")} ${new Date(t.created_at).toLocaleString("pt-BR")}</div></div></div>
+<div class="${Number(t.amount)<0?"out":"in"}">${Number(t.amount)<0?"-":"+"}${brl(Math.abs(Number(t.amount)))}</div></div>`).join(""):`<div class="empty">Nenhuma movimentação.</div>`}</div></div>
+
+<div class="nav"><button id="refresh"><b>⌂</b>Início</button><button id="alltx"><b>↕</b>Extrato</button>
+<button id="notifs"><b>●</b>Avisos</button><button id="profile"><b>☺</b>Perfil</button></div>`;
+
+document.getElementById("logout").onclick=()=>{localStorage.removeItem("fictibank_user");current=null;login()};
+document.getElementById("pix").onclick=pixModal;
+document.getElementById("qr").onclick=qrModal;
+document.getElementById("add").onclick=addModal;
+document.getElementById("card").onclick=cardModal;
+document.getElementById("refresh").onclick=load;
+document.getElementById("alltx").onclick=()=>showTx(tx);
+document.getElementById("notifs").onclick=()=>showNotifs(d.notifications);
+document.getElementById("profile").onclick=()=>profileModal(d.user);
+}
+
+function modal(inner){
+const m=document.createElement("div");
+m.className="modal";
+m.innerHTML=`<div class="sheet"><button class="close" onclick="this.closest('.modal').remove()">×</button>${inner}</div>`;
+document.body.appendChild(m);
+return m;
+}
+
+async function pixModal(){
+try{
+const users=(await api("/api/users")).users.filter(u=>u.id!==current.id);
+const m=modal(`<h2>Enviar Pix</h2>
+<label>Chave Pix</label><input id="pixKeyInput" placeholder="ex.: irmao@fictibank">
+<label>Valor</label><input id="pixAmountInput" type="number" min="0.01" step="0.01" placeholder="0,00">
+<div class="demo">Saldo disponível: <b>${brl(current.balance)}</b></div>
+<button class="primary" id="sendPix">Continuar</button>`);
+
+const sendPix=document.getElementById("sendPix");
+const pixKeyInput=document.getElementById("pixKeyInput");
+const pixAmountInput=document.getElementById("pixAmountInput");
+
+sendPix.onclick=async()=>{
+try{
+sendPix.disabled=true;
+sendPix.textContent="Enviando...";
+const d=await api("/api/pix",{method:"POST",body:JSON.stringify({
+senderId:current.id,
+receiverPixKey:pixKeyInput.value.trim(),
+amount:Number(pixAmountInput.value)
+})});
+m.remove();
+receipt(d);
+toast("Pix enviado com sucesso!");
+}catch(e){
+sendPix.disabled=false;
+sendPix.textContent="Continuar";
+toast(e.message);
+}
+};
+}catch(e){toast(e.message)}
+}
+
+function receipt(d){
+const r=d.receipt||{};
+modal(`<div class="receipt"><div class="success">✓</div><h2>Pix enviado!</h2>
+<p><b>${brl(r.amount??d.amount)}</b></p>
+<p>Para: ${esc(r.receiverName||"")}<br>${esc(r.to||"")}</p>
+<p style="font-size:12px;color:#777">ID: ${esc(r.code||d.txCode||"")}</p>
+<button class="primary" onclick="this.closest('.modal').remove()">Concluir</button></div>`);
+}
+
+async function qrModal(){
+try{
+const d=await api("/api/pix/qr",{method:"POST",body:JSON.stringify({pixKey:current.pix_key})});
+modal(`<h2>Meu QR Code Pix</h2><img class="qr" src="${d.qr}">
+<p style="text-align:center"><b>${esc(current.pix_key)}</b></p>
+<div class="demo">QR Code fictício: ele não se conecta ao Pix real.</div>`);
+}catch(e){toast(e.message)}
+}
+
+function addModal(){
+const m=modal(`<h2>Adicionar saldo</h2><div class="demo">Este dinheiro é apenas uma simulação.</div>
+<label>Valor</label><input id="addAmountInput" type="number" min="1" step="0.01" placeholder="100">
+<button class="primary" id="addBalance">Adicionar</button>`);
+const addBalance=document.getElementById("addBalance");
+const addAmountInput=document.getElementById("addAmountInput");
+addBalance.onclick=async()=>{
+try{
+await api("/api/add-money",{method:"POST",body:JSON.stringify({userId:current.id,amount:Number(addAmountInput.value)})});
+m.remove();toast("Saldo fictício adicionado!");load();
+}catch(e){toast(e.message)}
+};
+}
+
+function cardModal(){
+modal(`<h2>Cartão virtual</h2><div class="card"><div class="chip"></div>
+<div class="cardnum">•••• •••• •••• 7421</div><div class="cardbottom">
+<span>${esc(current.display_name||"CLIENTE").toUpperCase()}</span><span>VIRTUAL</span></div></div>
+<div class="demo">Cartão totalmente fictício para a simulação.</div>`);
+}
+
+function showTx(tx){
+modal(`<h2>Extrato completo</h2>${tx.length?tx.map(t=>`<div class="tx"><div>
+<div class="desc">${esc(t.description)}</div><div class="date">${new Date(t.created_at).toLocaleString("pt-BR")} • ${esc(t.tx_code)}</div>
+</div><div class="${Number(t.amount)<0?"out":"in"}">${Number(t.amount)<0?"-":"+"}${brl(Math.abs(Number(t.amount)))}</div></div>`).join(""):`<div class="empty">Nenhuma movimentação.</div>`}`);
+}
+
+function showNotifs(ns){
+modal(`<h2>Notificações</h2>${ns.length?ns.map(n=>`<div class="notif">
+<b>${esc(n.title||"Notificação")}</b><br>${esc(n.message)}<br>
+<small>${new Date(n.created_at).toLocaleString("pt-BR")}</small></div>`).join(""):`<div class="empty">Nenhuma notificação.</div>`}`);
+api("/api/notifications/read",{method:"POST",body:JSON.stringify({userId:current.id})}).catch(()=>{});
+}
+
+function profileModal(u){
+modal(`<h2>Perfil</h2><p><b>${esc(u.display_name)}</b></p><p>Usuário: ${esc(u.username)}</p>
+<p>Chave Pix: ${esc(u.pix_key)}</p><div class="demo">Conta fictícia • PostgreSQL online</div>`);
+}
+
+if(current)load();else login();
 </script>
 </body>
 </html>
